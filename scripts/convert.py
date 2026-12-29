@@ -1,34 +1,29 @@
 #!/usr/bin/env python3
-""" (1/5)
-[09/05/2026 07:06 p. m.] Hermes_bot: Convertir aprendizajes HSIL en entidades de LLM WIKI.
+"""Convierte los aprendizajes recientes de HSIL en entidades Markdown."""
 
-Uso:
-    hermes run hsil2wiki          # usa valores de configuración
-    hermes run hsil2wiki --limit 10   # anula el número de aprendizajes a procesar
-"""
-
-import os
-import sys
-import json
+import argparse
 import datetime
 import hashlib
+import json
+import os
+import re
 from pathlib import Path
 
-----------------------------------------------------------------------
+import yaml
+from markdown_it import MarkdownIt
+
 HSIL_DIR = Path.home() / ".hermes" / "hsil"
 LOG_FILE = HSIL_DIR / "log.jsonl"
 
-WIKI_PATH = Path(os.getenv("WIKI_PATH", Path.home() / "wiki"))
+WIKI_PATH = Path(os.getenv("WIKI_PATH") or Path.home() / "wiki").expanduser()
 ENTITIES_DIR = WIKI_PATH / "entities"
 INDEX_FILE = WIKI_PATH / "index.md"
 LOG_FILE_WIKI = WIKI_PATH / "log.md"
 
-----------------------------------------------------------------------
 
 
 def _slugify(text: str) -> str:
     """Slug simple: minúsculas, reemplazar no alfanum con guión, recortar."""
-    import re
     text = text.lower()
     text = re.sub(r"[^a-z0-9]+", "-", text)
     return text.strip("-") or "entrada"
@@ -45,7 +40,9 @@ def _load_recent_learnings(limit: int = 5):
             if not line:
                 continue
             try:
-                entries.append(json.loads(line))
+                entry = json.loads(line)
+                if isinstance(entry, dict) and isinstance(entry.get("timestamp", ""), str):
+                    entries.append(entry)
             except json.JSONDecodeError:
                 continue
     # Ordenar más nuevo primero
@@ -78,11 +75,10 @@ def _determine_tags(learning: dict) -> list[str]:
 
 
 def _create_entity(learning: dict) -> Path:
-    """Crear un archivo de entidad markdown y devolver su ruta relativa a la raíz de la wiki."""
+    """Crear un archivo de entidad markdown y devolver su ruta."""
     timestamp = learning.get("timestamp", datetime.datetime.now().isoformat())
     date_part = timestamp.split("T")[0] if "T" in timestamp else timestamp[:10]
 
-    # Construir un título desde el primer campo no vacío
     title_parts = []
     if learning.get("wins"):
         title_parts.append("Ganancia: " + "; ".join(learning["wins"])[:60])
@@ -96,7 +92,9 @@ def _create_entity(learning: dict) -> Path:
         title_parts.append("Aprendizaje")
     title = " - ".join(title_parts)
 
-    # Sufijo único
+    datetime.date.fromisoformat(date_part)
+
+    # Sufijo estable para el mismo contenido
     content_json = json.dumps(learning, sort_keys=True)
     short_hash = hashlib.md5(content_json.encode()).hexdigest()[:6]
 
@@ -107,7 +105,7 @@ def _create_entity(learning: dict) -> Path:
     # Frontmatter
     tags = _determine_tags(learning)
     frontmatter = f"""---
-title: {title}
+title: {json.dumps(title, ensure_ascii=False)}
 created: {date_part}
 updated: {date_part}
 type: entity
@@ -117,69 +115,84 @@ confidence: medium
 ---
 """
 
-    # Cuerpo
-    body_lines = []
-    body_lines.append(f"Timestamp: {timestamp}\n")
-    if learning.get("wins"):
-        body_lines.append("Ganancias:")
-        for w in learning["wins"]:
-            body_lines.append(f"- {w}")
-        body_lines.append("")
-    if learning.get("losses"):
-        body_lines.append("Pérdidas:")
-        for l in learning["losses"]:
-            body_lines.append(f"- {l}")
-        body_lines.append("")
-    if learning.get("patterns"):
-        body_lines.append("Patrones:")
-        for p in learning["patterns"]:
-            body_lines.append(f"- {p}")
-        body_lines.append("")
+    body_lines = [f"Timestamp: {timestamp}", ""]
+    for field, label in (("wins", "Ganancias"), ("losses", "Pérdidas"), ("patterns", "Patrones")):
+        if learning.get(field):
+            body_lines.append(f"{label}:")
+            body_lines.extend(f"- {item}" for item in learning[field])
+            body_lines.append("")
     if learning.get("feature_request"):
-        body_lines.append(f"Solicitud de Característica: {learning['feature_request']}\n")
-    body_lines.append("\n---\n")
-    body_lines.append("Generado automáticamente desde aprendizaje HSIL.\n")
+        body_lines.extend([f"Solicitud de característica: {learning['feature_request']}", ""])
 
-    out_path.write_text(frontmatter + "".join(body_lines), encoding="utf-8")
+    body_lines.extend(["---", "", "Generado automáticamente desde aprendizaje HSIL.", ""])
+    out_path.write_text(frontmatter + "\n".join(body_lines), encoding="utf-8")
     return out_path
 
 
 def _update_index(new_paths: list[Path]):
-    """Añadir nuevas entidades a index.md bajo el encabezado ## Entities."""
-    if not INDEX_FILE.exists():
-        return
-    lines = INDEX_FILE.read_text(encoding="utf-8").splitlines()
-    try:
-        idx = lines.index("## Entities")
-    except ValueError:
-        # Si el encabezado falta, añadir al final
-        idx = len(lines)
-    insert_at = idx + 1  # insertar justo después del encabezado
-    # Insertar en orden inverso para que el más nuevo aparezca primero
-    for p in reversed(new_paths):
-        rel = f"entities/{p.name}"
-        lines.insert(insert_at, f"- [[{rel}]] {p.stem.replace('-', ' ').title()}")
-        insert_at += 1
-    # Actualizar la línea "Last updated" y total count (enfoque ingenuo)
-    for i, line in enumerate(lines):
-        if line.startswith("> Last updated:"):
-            total = len([p for p in ENTITIES_DIR.glob("*.md") if p.is_file()])
-            lines[i] = f"> Last updated: {datetime.date.today().isoformat()} | Total pages: {total}"
-            break
+    """Añadir enlaces respetando las secciones y listas Markdown del índice."""
+    content = INDEX_FILE.read_text(encoding="utf-8") if INDEX_FILE.exists() else ""
+    # Los índices de MarkdownIt cuentan solo saltos de línea normalizados.
+    lines = content.removesuffix("\n").split("\n") if content else []
+    insert_at = None
+    in_entities = False
+    positions = {}
+    updated_line = None
+    for token in MarkdownIt().parse(content):
+        if token.map is None:
+            continue
+        start, end = token.map
+        line = lines[start]
+        if token.type == "heading_open" and token.level == 0:
+            in_entities = insert_at is None and line.strip() == "## Entities"
+            if in_entities:
+                insert_at = end
+        elif token.type == "blockquote_open" and token.level == 0 and line.startswith("> Last updated:"):
+            if updated_line is None:
+                updated_line = start
+        elif in_entities and token.type == "list_item_open" and token.level == 1:
+            match = re.match(r"^\s*[-+*]\s+\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", line)
+            if match:
+                # Conservar las notas anidadas y dejar el espacio entre bloques.
+                while end > start and not lines[end - 1].strip():
+                    end -= 1
+                positions[match[1]] = end
+
+    if updated_line is not None:
+        total = sum(path.is_file() for path in ENTITIES_DIR.glob("*.md"))
+        lines[updated_line] = f"> Last updated: {datetime.date.today().isoformat()} | Total pages: {total}"
+    if insert_at is None:
+        if lines:
+            lines.append("")
+        lines.append("## Entities")
+        insert_at = len(lines)
+
+    links = {}
+    for path in new_paths:
+        target = f"entities/{path.name}"
+        links[target] = f"- [[{target}]] {path.stem.replace('-', ' ').title()}"
+
+    additions = {}
+    for target, link in links.items():
+        if target in positions:
+            insert_at = positions[target]
+        else:
+            additions.setdefault(insert_at, []).append(link)
+    for position in sorted(additions, reverse=True):
+        lines[position:position] = additions[position]
+
     INDEX_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _log_wiki_action(added: int):
     """Añadir una entrada a wiki/log.md."""
     timestamp = datetime.datetime.now().isoformat()
-    entry = f"## [{timestamp}] hsil2wiki | Añadidas {added} entidad/entidades desde aprendizajes HSIL\n\n"
+    entry = f"## [{timestamp}] hsil2wiki | Entidades procesadas desde HSIL: {added}\n\n"
     with LOG_FILE_WIKI.open("a", encoding="utf-8") as f:
         f.write(entry)
 
 
 def main():
-    import argparse
-
     parser = argparse.ArgumentParser(description="Convertir aprendizajes HSIL en entidades de LLM Wiki.")
     parser.add_argument(
         "--limit",
@@ -189,48 +202,49 @@ def main():
     )
     args = parser.parse_args()
 
-    # Cargar configuración para obtener límite por defecto y ruta de wiki
-    import yaml
+    # Cargar configuración para obtener límite por defecto
     cfg_path = Path.home() / ".hermes" / "config.yaml"
     cfg = {}
     if cfg_path.exists():
         try:
             cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-        except Exception:
-            cfg = {}
-    hsil2wiki_cfg = cfg.get("hsil2wiki", {})
-    wiki_path_env = os.getenv("WIKI_PATH")
-    if wiki_path_env:
-        WIKI_PATH = Path(wiki_path_env)
-        ENTITIES_DIR = WIKI_PATH / "entities"
-        INDEX_FILE = WIKI_PATH / "index.md"
-        LOG_FILE_WIKI = WIKI_PATH / "log.md"
+        except (OSError, yaml.YAMLError) as exc:
+            parser.error(f"No se pudo leer {cfg_path}: {exc}")
+    if not isinstance(cfg, dict):
+        parser.error("Se esperaba una configuración YAML con claves y valores.")
+    hsil2wiki_cfg = cfg.get("hsil2wiki")
+    if hsil2wiki_cfg is None:
+        hsil2wiki_cfg = {}
+    if not isinstance(hsil2wiki_cfg, dict):
+        parser.error("Se esperaba una sección hsil2wiki con claves y valores.")
     limit = args.limit if args.limit is not None else hsil2wiki_cfg.get("max_learnings_per_run", 5)
 
-    # Asegurar que los directorios de wiki existan
-    for d in [WIKI_PATH, ENTITIES_DIR]:
-        d.mkdir(parents=True, exist_ok=True)
+    if type(limit) is not int or limit < 0:
+        parser.error("El límite debe ser un entero no negativo.")
 
+    ENTITIES_DIR.mkdir(parents=True, exist_ok=True)
     learnings = _load_recent_learnings(limit=limit)
     if not learnings:
         print("No se encontraron aprendizajes HSIL.")
         return
 
     created_paths = []
+    failed = False
     for learning in learnings:
         try:
             p = _create_entity(learning)
             created_paths.append(p)
-            print(f"Creada entidad: {p.relative_to(WIKI_PATH)}")
-        except Exception as e:
+            print(f"Entidad: {p.relative_to(WIKI_PATH)}")
+        except (OSError, TypeError, ValueError, AttributeError) as e:
+            failed = True
             print(f"Falló al procesar aprendizaje {learning.get('timestamp')}: {e}")
 
     if created_paths:
         _update_index(created_paths)
         _log_wiki_action(len(created_paths))
-        print(f"Añadidas {len(created_paths)} entidades a la wiki y actualizado índice/log.")
-    else:
-        print("No se crearon entidades.")
+        print(f"Entidades procesadas: {len(created_paths)}. Índice y registro actualizados.")
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
