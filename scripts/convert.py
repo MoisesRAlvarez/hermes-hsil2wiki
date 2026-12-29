@@ -156,8 +156,12 @@ def _update_index(new_paths: list[Path]):
     for target, link in links.items():
         if target in positions:
             insert_at = positions[target] + 1
-            while insert_at < end and lines[insert_at].startswith((" ", "\t")):
-                insert_at += 1
+            for i in range(insert_at, end):
+                if not lines[i].strip():
+                    continue
+                if not lines[i].startswith((" ", "\t")):
+                    break
+                insert_at = i + 1
         else:
             additions.setdefault(insert_at, []).append(link)
     for position in sorted(additions, reverse=True):

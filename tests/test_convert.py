@@ -106,7 +106,7 @@ class ConversionTests(unittest.TestCase):
         self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})
         self.convert("--limit", "1")
         index = self.wiki / "index.md"
-        annotated = index.read_text() + "  - Nota del 10 de mayo\n"
+        annotated = index.read_text() + "\n  - Nota del 10 de mayo\n"
         index.write_text(annotated)
         self.convert()
         self.convert()
