@@ -102,6 +102,14 @@ class ConversionTests(unittest.TestCase):
         self.convert()
         self.assertEqual(index.read_text(), edited)
 
+    def test_empty_config_section(self):
+        (self.home / ".hermes/config.yaml").write_text("hsil2wiki:\n")
+        self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})
+        self.convert("--limit", "1")
+        self.assertEqual(len(list((self.wiki / "entities").glob("*.md"))), 1)
+        self.convert()
+        self.assertEqual(len(list((self.wiki / "entities").glob("*.md"))), 2)
+
     def test_missing_log(self):
         self.assertIn("No se encontraron aprendizajes HSIL.", self.convert().stdout)
         self.assertFalse((self.wiki / "log.md").exists())

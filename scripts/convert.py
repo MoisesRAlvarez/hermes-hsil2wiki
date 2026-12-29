@@ -188,9 +188,13 @@ def main():
             cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         except (OSError, yaml.YAMLError) as exc:
             parser.error(f"No se pudo leer {cfg_path}: {exc}")
-    if not isinstance(cfg, dict) or not isinstance(cfg.get("hsil2wiki", {}), dict):
+    if not isinstance(cfg, dict):
         parser.error("Se esperaba una configuración YAML con claves y valores.")
-    hsil2wiki_cfg = cfg.get("hsil2wiki", {})
+    hsil2wiki_cfg = cfg.get("hsil2wiki")
+    if hsil2wiki_cfg is None:
+        hsil2wiki_cfg = {}
+    if not isinstance(hsil2wiki_cfg, dict):
+        parser.error("Se esperaba una sección hsil2wiki con claves y valores.")
     limit = args.limit if args.limit is not None else hsil2wiki_cfg.get("max_learnings_per_run", 5)
 
     if type(limit) is not int or limit < 0:
