@@ -91,6 +91,17 @@ class ConversionTests(unittest.TestCase):
         for day, link in zip(range(6, 1, -1), links):
             self.assertIn(f"2026-05-0{day}", link)
 
+    def test_reimport_preserves_custom_label_and_favorites(self):
+        self.write_entries({"timestamp": "2026-05-09"})
+        self.convert()
+        index = self.wiki / "index.md"
+        link = index.read_text().splitlines()[1]
+        custom = link.split("]]")[0] + "]] Mi etiqueta"
+        edited = f"## Entities\n{custom}\n\n## Favoritos\n{link}\n"
+        index.write_text(edited)
+        self.convert()
+        self.assertEqual(index.read_text(), edited)
+
     def test_missing_log(self):
         self.assertIn("No se encontraron aprendizajes HSIL.", self.convert().stdout)
         self.assertFalse((self.wiki / "log.md").exists())

@@ -136,13 +136,23 @@ def _update_index(new_paths: list[Path]):
             lines.append("")
         lines.append("## Entities")
     insert_at = lines.index("## Entities") + 1
-    links = []
+    end = insert_at
+    while end < len(lines) and not re.match(r"^\s*#{1,6}\s", lines[end]):
+        end += 1
+
+    links = {}
     for path in new_paths:
-        link = f"- [[entities/{path.name}]] {path.stem.replace('-', ' ').title()}"
-        links.append(link)
-    unique_links = dict.fromkeys(links)
-    remaining = [line for line in lines[insert_at:] if line not in unique_links]
-    lines[insert_at:] = list(unique_links) + remaining
+        target = f"entities/{path.name}"
+        links[target] = f"- [[{target}]] {path.stem.replace('-', ' ').title()}"
+
+    remaining = []
+    for line in lines[insert_at:end]:
+        match = re.match(r"^- \[\[([^\]|]+)(?:\|[^\]]*)?\]\]", line)
+        if match and match[1] in links:
+            links[match[1]] = line
+        else:
+            remaining.append(line)
+    lines[insert_at:end] = list(links.values()) + remaining
 
     for i, line in enumerate(lines):
         if line.startswith("> Last updated:"):
