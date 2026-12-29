@@ -145,14 +145,23 @@ def _update_index(new_paths: list[Path]):
         target = f"entities/{path.name}"
         links[target] = f"- [[{target}]] {path.stem.replace('-', ' ').title()}"
 
-    remaining = []
-    for line in lines[insert_at:end]:
-        match = re.match(r"^- \[\[([^\]|]+)(?:\|[^\]]*)?\]\]", line)
-        if match and match[1] in links:
-            links[match[1]] = line
+    # Insertar solo enlaces nuevos, sin separar los existentes de sus notas.
+    positions = {}
+    for i in range(insert_at, end):
+        match = re.match(r"^- \[\[([^\]|]+)(?:\|[^\]]*)?\]\]", lines[i])
+        if match:
+            positions[match[1]] = i
+
+    additions = {}
+    for target, link in links.items():
+        if target in positions:
+            insert_at = positions[target] + 1
+            while insert_at < end and lines[insert_at].startswith((" ", "\t")):
+                insert_at += 1
         else:
-            remaining.append(line)
-    lines[insert_at:end] = list(links.values()) + remaining
+            additions.setdefault(insert_at, []).append(link)
+    for position in sorted(additions, reverse=True):
+        lines[position:position] = additions[position]
 
     for i, line in enumerate(lines):
         if line.startswith("> Last updated:"):

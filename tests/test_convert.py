@@ -102,6 +102,16 @@ class ConversionTests(unittest.TestCase):
         self.convert()
         self.assertEqual(index.read_text(), edited)
 
+    def test_reimport_keeps_notes_with_their_page(self):
+        self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})
+        self.convert("--limit", "1")
+        index = self.wiki / "index.md"
+        annotated = index.read_text() + "  - Nota del 10 de mayo\n"
+        index.write_text(annotated)
+        self.convert()
+        self.convert()
+        self.assertTrue(index.read_text().startswith(annotated + "- [[entities/2026-05-09"))
+
     def test_empty_config_section(self):
         (self.home / ".hermes/config.yaml").write_text("hsil2wiki:\n")
         self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})
