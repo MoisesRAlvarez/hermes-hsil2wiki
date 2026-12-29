@@ -133,6 +133,20 @@ class ConversionTests(unittest.TestCase):
         self.convert()
         self.assertEqual(index.read_text(), edited)
 
+    def test_index_with_nested_fence_and_indented_heading(self):
+        self.write_entries({"timestamp": "2026-05-09"})
+        self.convert()
+        index = self.wiki / "index.md"
+        link = index.read_text().splitlines()[1]
+        edited = (
+            "- Ejemplo\n  ```\n  texto\n    ```\n\n"
+            "## Entities\n\n    ```\n    ## Ejemplo\n    ```\n\n"
+            f"{link}\n"
+        )
+        index.write_text(edited)
+        self.convert()
+        self.assertEqual(index.read_text(), edited)
+
     def test_empty_config_section(self):
         (self.home / ".hermes/config.yaml").write_text("hsil2wiki:\n")
         self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})

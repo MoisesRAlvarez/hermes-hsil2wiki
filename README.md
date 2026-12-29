@@ -4,14 +4,14 @@ Convierte los aprendizajes recientes del registro HSIL de Hermes en páginas Mar
 
 ## Instalación
 
-Necesitas Git, Python 3.9 o posterior con `venv` y PyYAML. Los comandos usan Bash y se probaron con Python 3.10.12.
+Necesitas Git, Python 3.10 o posterior con `venv`, PyYAML y markdown-it-py. Los comandos usan Bash y se probaron con Python 3.10.12.
 
 ```bash
 git clone https://github.com/MoisesRAlvarez/hermes-hsil2wiki.git
 cd hermes-hsil2wiki
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install 'PyYAML>=6,<7'
+python -m pip install 'PyYAML>=6,<7' 'markdown-it-py>=4,<5'
 ```
 
 Ejecuta los ejemplos desde la raíz del repositorio con el entorno virtual activo.

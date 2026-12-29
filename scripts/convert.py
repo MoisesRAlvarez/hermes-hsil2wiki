@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import yaml
+from markdown_it import MarkdownIt
 
 HSIL_DIR = Path.home() / ".hermes" / "hsil"
 LOG_FILE = HSIL_DIR / "log.jsonl"
@@ -128,82 +129,56 @@ confidence: medium
     return out_path
 
 
-def _code_lines(lines: list[str]) -> set[int]:
-    """Excluir ejemplos de código al localizar encabezados y enlaces del índice."""
-    excluded = set()
-    fence = None
-    for i, line in enumerate(lines):
-        if fence:
-            excluded.add(i)
-            if fence.fullmatch(line):
-                fence = None
-            continue
-        opening = re.match(r"^ {0,3}(`{3,}(?!`)|~{3,})", line)
-        if opening:
-            marker = opening[1]
-            if marker[0] == "`" and "`" in line[opening.end():]:
-                continue
-            fence = re.compile(rf" {{0,3}}{marker[0]}{{{len(marker)},}}[ \t]*")
-            excluded.add(i)
-    return excluded
-
-
 def _update_index(new_paths: list[Path]):
-    """Añadir nuevas entidades a index.md bajo el encabezado ## Entities."""
-    lines = INDEX_FILE.read_text(encoding="utf-8").splitlines() if INDEX_FILE.exists() else []
-    code = _code_lines(lines)
-    for i, line in enumerate(lines):
-        if i not in code and line == "## Entities":
-            insert_at = i + 1
-            break
-    else:
+    """Añadir enlaces respetando las secciones y listas Markdown del índice."""
+    content = INDEX_FILE.read_text(encoding="utf-8") if INDEX_FILE.exists() else ""
+    lines = content.splitlines()
+    insert_at = None
+    in_entities = False
+    positions = {}
+    updated_line = None
+    for token in MarkdownIt().parse(content):
+        if token.map is None:
+            continue
+        start, end = token.map
+        line = lines[start]
+        if token.type == "heading_open" and token.level == 0:
+            in_entities = insert_at is None and line.strip() == "## Entities"
+            if in_entities:
+                insert_at = end
+        elif token.type == "blockquote_open" and token.level == 0 and line.startswith("> Last updated:"):
+            updated_line = start
+        elif in_entities and token.type == "list_item_open" and token.level == 1:
+            match = re.match(r"^\s*[-+*]\s+\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", line)
+            if match:
+                # Conservar las notas anidadas y dejar el espacio entre bloques.
+                while end > start and not lines[end - 1].strip():
+                    end -= 1
+                positions[match[1]] = end
+
+    if updated_line is not None:
+        total = sum(path.is_file() for path in ENTITIES_DIR.glob("*.md"))
+        lines[updated_line] = f"> Last updated: {datetime.date.today().isoformat()} | Total pages: {total}"
+    if insert_at is None:
         if lines:
             lines.append("")
         lines.append("## Entities")
         insert_at = len(lines)
-    end = insert_at
-    while end < len(lines):
-        if end not in code and re.match(r"^\s*#{1,6}\s", lines[end]):
-            break
-        end += 1
 
     links = {}
     for path in new_paths:
         target = f"entities/{path.name}"
         links[target] = f"- [[{target}]] {path.stem.replace('-', ' ').title()}"
 
-    # Insertar solo enlaces nuevos, sin separar los existentes de sus notas.
-    positions = {}
-    for i in range(insert_at, end):
-        if i in code:
-            continue
-        match = re.match(r"^- \[\[([^\]|]+)(?:\|[^\]]*)?\]\]", lines[i])
-        if match:
-            positions[match[1]] = i
-
     additions = {}
     for target, link in links.items():
         if target in positions:
-            insert_at = positions[target] + 1
-            for i in range(insert_at, end):
-                if i in code:
-                    break
-                if not lines[i].strip():
-                    continue
-                if not lines[i].startswith((" ", "\t")):
-                    break
-                insert_at = i + 1
+            insert_at = positions[target]
         else:
             additions.setdefault(insert_at, []).append(link)
     for position in sorted(additions, reverse=True):
         lines[position:position] = additions[position]
 
-    code = _code_lines(lines)
-    for i, line in enumerate(lines):
-        if i not in code and line.startswith("> Last updated:"):
-            total = len([p for p in ENTITIES_DIR.glob("*.md") if p.is_file()])
-            lines[i] = f"> Last updated: {datetime.date.today().isoformat()} | Total pages: {total}"
-            break
     INDEX_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

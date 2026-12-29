@@ -10,7 +10,7 @@ metadata:
 ---
 # Conversor HSIL → LLM Wiki
 
-Desde la raíz del repositorio, prepara el entorno con Python y PyYAML según el [README](README.md). Ejecuta el conversor para importar los registros recientes de `~/.hermes/hsil/log.jsonl`.
+Desde la raíz del repositorio, prepara el entorno con Python, PyYAML y markdown-it-py según el [README](README.md). Ejecuta el conversor para importar los registros recientes de `~/.hermes/hsil/log.jsonl`.
 
 ```bash
 python scripts/convert.py --limit 1
