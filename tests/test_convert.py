@@ -112,6 +112,18 @@ class ConversionTests(unittest.TestCase):
         self.convert()
         self.assertTrue(index.read_text().startswith(annotated + "- [[entities/2026-05-09"))
 
+    def test_new_links_stay_outside_code_blocks(self):
+        self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})
+        self.convert("--limit", "1")
+        index = self.wiki / "index.md"
+        example = "\n ```text\ncontenido\n ```\n"
+        index.write_text(index.read_text() + example)
+        self.convert()
+        self.convert()
+        links, block = index.read_text().split(example)
+        self.assertEqual(links.count("[[entities/"), 2)
+        self.assertEqual(block, "")
+
     def test_empty_config_section(self):
         (self.home / ".hermes/config.yaml").write_text("hsil2wiki:\n")
         self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})

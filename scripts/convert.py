@@ -128,16 +128,41 @@ confidence: medium
     return out_path
 
 
+def _code_lines(lines: list[str]) -> set[int]:
+    """Excluir ejemplos de código al localizar encabezados y enlaces del índice."""
+    excluded = set()
+    fence = None
+    for i, line in enumerate(lines):
+        if fence:
+            excluded.add(i)
+            if fence.fullmatch(line):
+                fence = None
+            continue
+        opening = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if opening:
+            marker = opening[1]
+            fence = re.compile(rf"\s*{marker[0]}{{{len(marker)},}}\s*")
+            excluded.add(i)
+    return excluded
+
+
 def _update_index(new_paths: list[Path]):
     """Añadir nuevas entidades a index.md bajo el encabezado ## Entities."""
     lines = INDEX_FILE.read_text(encoding="utf-8").splitlines() if INDEX_FILE.exists() else []
-    if "## Entities" not in lines:
+    code = _code_lines(lines)
+    for i, line in enumerate(lines):
+        if i not in code and line == "## Entities":
+            insert_at = i + 1
+            break
+    else:
         if lines:
             lines.append("")
         lines.append("## Entities")
-    insert_at = lines.index("## Entities") + 1
+        insert_at = len(lines)
     end = insert_at
-    while end < len(lines) and not re.match(r"^\s*#{1,6}\s", lines[end]):
+    while end < len(lines):
+        if end not in code and re.match(r"^\s*#{1,6}\s", lines[end]):
+            break
         end += 1
 
     links = {}
@@ -148,6 +173,8 @@ def _update_index(new_paths: list[Path]):
     # Insertar solo enlaces nuevos, sin separar los existentes de sus notas.
     positions = {}
     for i in range(insert_at, end):
+        if i in code:
+            continue
         match = re.match(r"^- \[\[([^\]|]+)(?:\|[^\]]*)?\]\]", lines[i])
         if match:
             positions[match[1]] = i
@@ -157,6 +184,8 @@ def _update_index(new_paths: list[Path]):
         if target in positions:
             insert_at = positions[target] + 1
             for i in range(insert_at, end):
+                if i in code:
+                    break
                 if not lines[i].strip():
                     continue
                 if not lines[i].startswith((" ", "\t")):
@@ -167,8 +196,9 @@ def _update_index(new_paths: list[Path]):
     for position in sorted(additions, reverse=True):
         lines[position:position] = additions[position]
 
+    code = _code_lines(lines)
     for i, line in enumerate(lines):
-        if line.startswith("> Last updated:"):
+        if i not in code and line.startswith("> Last updated:"):
             total = len([p for p in ENTITIES_DIR.glob("*.md") if p.is_file()])
             lines[i] = f"> Last updated: {datetime.date.today().isoformat()} | Total pages: {total}"
             break
