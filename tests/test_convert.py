@@ -66,7 +66,7 @@ class ConversionTests(unittest.TestCase):
         wiki = Path(self.env["WIKI_PATH"])
         wiki.mkdir()
         index = wiki / "index.md"
-        index.write_text("# Wiki\n> Last updated: ayer\n## Entities\n- Manual\n")
+        index.write_text("# Wiki\n> Last updated: ayer\n## Entities\n- Manual\n## Archivo\n> Last updated: 2020\n")
         (self.home / ".hermes/config.yaml").write_text("hsil2wiki:\n  max_learnings_per_run: 1\n")
         self.write_entries(*({"timestamp": f"2026-05-0{day}"} for day in (2, 1, 3)))
         with self.log.open("a") as log:
@@ -81,6 +81,7 @@ class ConversionTests(unittest.TestCase):
         self.assertLess(contents.index("2026-05-03"), contents.index("2026-05-02"))
         self.assertIn("Total pages: 2", contents)
         self.assertIn("- Manual", contents)
+        self.assertTrue(contents.endswith("> Last updated: 2020\n"))
         self.assertFalse(self.wiki.exists())
 
     def test_default_limit_and_order(self):

@@ -148,7 +148,8 @@ def _update_index(new_paths: list[Path]):
             if in_entities:
                 insert_at = end
         elif token.type == "blockquote_open" and token.level == 0 and line.startswith("> Last updated:"):
-            updated_line = start
+            if updated_line is None:
+                updated_line = start
         elif in_entities and token.type == "list_item_open" and token.level == 1:
             match = re.match(r"^\s*[-+*]\s+\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", line)
             if match:
