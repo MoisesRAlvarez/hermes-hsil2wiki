@@ -138,10 +138,12 @@ def _code_lines(lines: list[str]) -> set[int]:
             if fence.fullmatch(line):
                 fence = None
             continue
-        opening = re.match(r"^\s*(`{3,}|~{3,})", line)
+        opening = re.match(r"^ {0,3}(`{3,}(?!`)|~{3,})", line)
         if opening:
             marker = opening[1]
-            fence = re.compile(rf"\s*{marker[0]}{{{len(marker)},}}\s*")
+            if marker[0] == "`" and "`" in line[opening.end():]:
+                continue
+            fence = re.compile(rf" {{0,3}}{marker[0]}{{{len(marker)},}}[ \t]*")
             excluded.add(i)
     return excluded
 

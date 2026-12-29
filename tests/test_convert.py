@@ -124,6 +124,15 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(links.count("[[entities/"), 2)
         self.assertEqual(block, "")
 
+    def test_indented_code_is_not_a_fence(self):
+        self.write_entries({"timestamp": "2026-05-09"})
+        self.convert()
+        index = self.wiki / "index.md"
+        edited = "    ```\n\n" + index.read_text()
+        index.write_text(edited)
+        self.convert()
+        self.assertEqual(index.read_text(), edited)
+
     def test_empty_config_section(self):
         (self.home / ".hermes/config.yaml").write_text("hsil2wiki:\n")
         self.write_entries({"timestamp": "2026-05-09"}, {"timestamp": "2026-05-10"})
