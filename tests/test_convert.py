@@ -1,8 +1,99 @@
-#!/usr/bin/env python3
-"""
-Pruebas para convert.py.
-Actualmente vacío – añadir pruebas unitarias aquí.
-"""
+"""Pruebas de integración del conversor con una wiki temporal."""
 
-def test_placeholder():
-    pass
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "convert.py"
+
+
+class ConversionTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name)
+        self.log = self.home / ".hermes/hsil/log.jsonl"
+        self.log.parent.mkdir(parents=True)
+        self.wiki = self.home / "wiki"
+        self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
+        self.env.pop("WIKI_PATH", None)
+
+    def convert(self, *args, check=True):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=check,
+        )
+
+    def write_entries(self, *entries):
+        self.log.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
+
+    def test_complete_entry(self):
+        self.write_entries({
+            "timestamp": "2026-05-09T09:00:00",
+            "wins": ['Trabajo: "proyecto"', "Ejercicio"],
+            "losses": ["Gasto imprevisto"],
+            "patterns": ["Mayor confianza"],
+            "feature_request": "Añadir aviso",
+        })
+        self.convert()
+        page, = (self.wiki / "entities").glob("*.md")
+        self.assertTrue(page.name.startswith("2026-05-09-ganancia-trabajo-proyecto-"))
+        _, header, body = page.read_text(encoding="utf-8").split("---\n", 2)
+        metadata = yaml.safe_load(header)
+        self.assertIn('Ganancia: Trabajo: "proyecto"', metadata["title"])
+        self.assertEqual(metadata["sources"], ["hsil/log.jsonl"])
+        self.assertCountEqual(metadata["tags"], [
+            "aprendizaje", "hsil", "habito", "productividad", "salud", "mentalidad", "finanzas"
+        ])
+        self.assertIn('Ganancias:\n- Trabajo: "proyecto"\n- Ejercicio\n', body)
+        self.assertIn("Pérdidas:\n- Gasto imprevisto\n", body)
+        self.assertIn("Patrones:\n- Mayor confianza\n", body)
+        self.assertIn("Solicitud de característica: Añadir aviso", body)
+        self.assertIn(f"## Entities\n- [[entities/{page.name}]]", (self.wiki / "index.md").read_text())
+        self.assertIn("Entidades procesadas desde HSIL: 1", (self.wiki / "log.md").read_text())
+
+    def test_config_and_cli_precedence(self):
+        self.env["WIKI_PATH"] = str(self.home / "custom")
+        wiki = Path(self.env["WIKI_PATH"])
+        wiki.mkdir()
+        index = wiki / "index.md"
+        index.write_text("# Wiki\n> Last updated: ayer\n## Entities\n- Manual\n")
+        (self.home / ".hermes/config.yaml").write_text("hsil2wiki:\n  max_learnings_per_run: 1\n")
+        self.write_entries(*({"timestamp": f"2026-05-0{day}"} for day in (2, 1, 3)))
+        with self.log.open("a") as log:
+            log.write("\nmalformed\nnull\n")
+        self.convert()
+        self.assertIn("2026-05-03", index.read_text())
+        self.assertNotIn("2026-05-02", index.read_text())
+        self.convert("--limit", "2")
+        self.convert("--limit", "2")
+        contents = index.read_text()
+        self.assertEqual(contents.count("[[entities/"), 2)
+        self.assertLess(contents.index("2026-05-03"), contents.index("2026-05-02"))
+        self.assertIn("Total pages: 2", contents)
+        self.assertIn("- Manual", contents)
+        self.assertFalse(self.wiki.exists())
+
+    def test_default_limit_and_order(self):
+        self.write_entries(*({"timestamp": f"2026-05-0{day}"} for day in range(1, 7)))
+        self.convert()
+        links = (self.wiki / "index.md").read_text().splitlines()[1:]
+        self.assertEqual(len(links), 5)
+        for day, link in zip(range(6, 1, -1), links):
+            self.assertIn(f"2026-05-0{day}", link)
+
+    def test_missing_log(self):
+        self.assertIn("No se encontraron aprendizajes HSIL.", self.convert().stdout)
+        self.assertFalse((self.wiki / "log.md").exists())
+
+    def test_negative_limit(self):
+        self.assertEqual(self.convert("--limit", "-1", check=False).returncode, 2)
