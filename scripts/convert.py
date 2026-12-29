@@ -132,7 +132,8 @@ confidence: medium
 def _update_index(new_paths: list[Path]):
     """Añadir enlaces respetando las secciones y listas Markdown del índice."""
     content = INDEX_FILE.read_text(encoding="utf-8") if INDEX_FILE.exists() else ""
-    lines = content.splitlines()
+    # Los índices de MarkdownIt cuentan solo saltos de línea normalizados.
+    lines = content.removesuffix("\n").split("\n") if content else []
     insert_at = None
     in_entities = False
     positions = {}

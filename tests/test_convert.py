@@ -128,7 +128,7 @@ class ConversionTests(unittest.TestCase):
         self.write_entries({"timestamp": "2026-05-09"})
         self.convert()
         index = self.wiki / "index.md"
-        edited = "    ```\n\n" + index.read_text()
+        edited = "Introducción\u2028con separador\n\n    ```\n\n" + index.read_text()
         index.write_text(edited)
         self.convert()
         self.assertEqual(index.read_text(), edited)
